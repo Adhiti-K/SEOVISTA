@@ -1,0 +1,1 @@
+-- DEMO DATA ONLY: no fake SEO results are seeded.
