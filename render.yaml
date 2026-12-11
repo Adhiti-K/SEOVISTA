@@ -1,5 +1,7 @@
 services:
-  # 1. Backend API Web Service (Node.js + Express on Render -> Supabase ap-south-1)
+  # Express Backend Web Service on Render (Free Plan -> Supabase PostgreSQL ap-south-1)
+  # Note: Separate background worker (server/worker.js) is temporarily excluded to keep Render 100% free tier.
+  # DISABLE_IN_PROCESS_MONITOR is set to "false" so scheduled daily/weekly checks run in-process when awake.
   - type: web
     name: seovista-api
     runtime: node
@@ -15,7 +17,7 @@ services:
       - key: PORT
         value: 10000
       - key: DISABLE_IN_PROCESS_MONITOR
-        value: "true"
+        value: "false"
       - key: DATABASE_URL
         sync: false # Supabase Session Pooler URI (aws-*-ap-south-1.pooler.supabase.com:5432, IPv4)
       - key: DIRECT_URL
@@ -30,24 +32,5 @@ services:
         sync: false
       - key: SERPAPI_API_KEY
         sync: false
-      - key: PAGESPEED_API_KEY
-        sync: false
-
-  # 2. Standalone Scheduled SEO Monitoring Worker (Render Background Worker -> Supabase ap-south-1)
-  - type: worker
-    name: seovista-worker
-    runtime: node
-    region: singapore
-    plan: starter
-    rootDir: .
-    buildCommand: npm install --omit=dev && npm --prefix server install --omit=dev
-    startCommand: npm --prefix server run worker
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false # Same Supabase Session Pooler URI as seovista-api
-      - key: DATABASE_SSL
-        value: "true"
       - key: PAGESPEED_API_KEY
         sync: false

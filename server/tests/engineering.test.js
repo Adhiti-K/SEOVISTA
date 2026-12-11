@@ -467,14 +467,16 @@ describe('Hybrid Deployment Configuration (Vercel + Render + Supabase)', () => {
     expect(fs.existsSync(path.join(__dirname, '..', '..', 'api', 'index.js'))).toBe(false);
   });
 
-  test('render.yaml configures seovista-api and seovista-worker for external Supabase PostgreSQL', () => {
+  test('render.yaml configures only free-tier seovista-api for external Supabase PostgreSQL (no paid worker)', () => {
     const fs = require('fs');
     const path = require('path');
     const yml = fs.readFileSync(path.join(__dirname, '..', '..', 'render.yaml'), 'utf8');
     expect(yml).toMatch(/name:\s*seovista-api/);
-    expect(yml).toMatch(/name:\s*seovista-worker/);
+    expect(yml).toMatch(/plan:\s*free/);
     expect(yml).toMatch(/DISABLE_IN_PROCESS_MONITOR/);
     expect(yml).toMatch(/DATABASE_SSL/);
+    expect(yml).not.toMatch(/name:\s*seovista-worker/);
+    expect(yml).not.toMatch(/plan:\s*starter/i);
     expect(yml).not.toMatch(/name:\s*seovista-web/);
     expect(yml).not.toMatch(/name:\s*seovista-db/);
   });
