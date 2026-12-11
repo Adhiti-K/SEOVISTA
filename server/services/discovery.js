@@ -164,15 +164,13 @@ async function discover(url, serpKey, geminiKey) {
   }
   if (!queries.length) throw new Error('Not enough content on your site to build search queries');
 
-  // Stage 2: Query SerpAPI for authentic Google organic candidates
+  // Stage 2: Query SerpAPI in parallel for authentic Google organic candidates
+  const serpSettled = await Promise.allSettled(queries.map((q) => searchSerp(q, serpKey, profile.location)));
   let all = [];
-  for (const q of queries) {
-    try {
-      all = all.concat(await searchSerp(q, serpKey, profile.location));
-    } catch (serpErr) {
-      console.warn(`SerpAPI query "${q}" failed:`, serpErr.message);
-    }
-  }
+  serpSettled.forEach((res, i) => {
+    if (res.status === 'fulfilled') all = all.concat(res.value);
+    else console.warn(`SerpAPI query "${queries[i]}" failed:`, res.reason?.message || res.reason);
+  });
 
   const rawCandidates = filterResults(all, domainOf(url), profile);
 

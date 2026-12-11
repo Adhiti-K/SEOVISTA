@@ -2,18 +2,11 @@ import React from 'react';
 
 /**
  * Lightweight, robust Markdown renderer for Chatbot responses.
- * Formats:
- * - Headings (###, ##, #)
- * - Bold text (**text**)
- * - Code blocks (```code```) & inline code (`code`)
- * - Bullet lists (* or -)
- * - Numbered lists (1. 2.)
- * - Horizontal rules (---)
+ * Uses CSS design tokens for dark-first and light-theme compatibility.
  */
 export default function MarkdownRenderer({ content }) {
   if (!content) return null;
 
-  // Split into lines to parse line-by-line blocks
   const lines = content.split('\n');
   const elements = [];
   let currentList = null;
@@ -21,12 +14,9 @@ export default function MarkdownRenderer({ content }) {
 
   const renderInline = (str) => {
     if (!str) return '';
-    // Format bold and inline code
     const parts = [];
-    let remaining = str;
     let keyIdx = 0;
 
-    // Replace bold **text**
     const regex = /(\*\*.*?\*\*|`.*?`)/g;
     let match;
     let lastIndex = 0;
@@ -38,7 +28,7 @@ export default function MarkdownRenderer({ content }) {
       const token = match[0];
       if (token.startsWith('**') && token.endsWith('**')) {
         parts.push(
-          <strong key={keyIdx++} style={{ fontWeight: 700, color: 'inherit' }}>
+          <strong key={keyIdx++} style={{ fontWeight: 700, color: 'var(--text-strong)' }}>
             {token.slice(2, -2)}
           </strong>
         );
@@ -47,12 +37,13 @@ export default function MarkdownRenderer({ content }) {
           <code
             key={keyIdx++}
             style={{
-              background: '#f1f5f9',
-              color: '#4338ca',
-              padding: '2px 5px',
+              background: 'var(--surface-2)',
+              color: 'var(--cyan)',
+              border: '1px solid var(--border)',
+              padding: '1px 5px',
               borderRadius: 4,
-              fontSize: '0.85em',
-              fontFamily: 'monospace'
+              fontSize: '0.84em',
+              fontFamily: 'var(--font-mono)'
             }}
           >
             {token.slice(1, -1)}
@@ -69,21 +60,36 @@ export default function MarkdownRenderer({ content }) {
     return parts.length ? parts : str;
   };
 
+  const flushList = () => {
+    if (!currentList) return;
+    const Tag = currentList.type === 'ul' ? 'ul' : 'ol';
+    elements.push(
+      <Tag key={currentList.key} style={{ margin: '6px 0 8px', paddingLeft: 20 }}>
+        {currentList.items.map((it, i) => (
+          <li key={i} style={{ marginBottom: 4, lineHeight: 1.5 }}>
+            {renderInline(it)}
+          </li>
+        ))}
+      </Tag>
+    );
+    currentList = null;
+  };
+
   lines.forEach((line, index) => {
     const trimmed = line.trim();
 
-    // Code block toggle
     if (trimmed.startsWith('```')) {
       if (codeBlock !== null) {
         elements.push(
           <pre
             key={`code-${index}`}
             style={{
-              background: '#0f172a',
-              color: '#e2e8f0',
+              background: '#080E1A',
+              color: '#E2E8F0',
+              border: '1px solid var(--border)',
               padding: '10px 14px',
-              borderRadius: 6,
-              fontSize: '0.82rem',
+              borderRadius: 8,
+              fontSize: '0.81rem',
               overflowX: 'auto',
               margin: '8px 0'
             }}
@@ -93,10 +99,7 @@ export default function MarkdownRenderer({ content }) {
         );
         codeBlock = null;
       } else {
-        if (currentList) {
-          elements.push(currentList);
-          currentList = null;
-        }
+        flushList();
         codeBlock = [];
       }
       return;
@@ -107,154 +110,77 @@ export default function MarkdownRenderer({ content }) {
       return;
     }
 
-    // Horizontal rule
     if (trimmed === '---' || trimmed === '***') {
-      if (currentList) {
-        elements.push(currentList);
-        currentList = null;
-      }
-      elements.push(<hr key={`hr-${index}`} style={{ border: 'none', borderTop: '1px solid #e2e8f0', margin: '10px 0' }} />);
+      flushList();
+      elements.push(<hr key={`hr-${index}`} style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '10px 0' }} />);
       return;
     }
 
-    // Headings
     if (trimmed.startsWith('### ')) {
-      if (currentList) {
-        elements.push(currentList);
-        currentList = null;
-      }
+      flushList();
       elements.push(
-        <h4 key={`h3-${index}`} style={{ margin: '12px 0 6px', fontSize: '0.98rem', fontWeight: 700, color: '#1e1b4b' }}>
+        <h4 key={`h3-${index}`} style={{ margin: '12px 0 6px', fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-strong)' }}>
           {renderInline(trimmed.slice(4))}
         </h4>
       );
       return;
     }
     if (trimmed.startsWith('## ')) {
-      if (currentList) {
-        elements.push(currentList);
-        currentList = null;
-      }
+      flushList();
       elements.push(
-        <h3 key={`h2-${index}`} style={{ margin: '14px 0 6px', fontSize: '1.05rem', fontWeight: 700, color: '#1e1b4b' }}>
+        <h3 key={`h2-${index}`} style={{ margin: '14px 0 6px', fontSize: '1.03rem', fontWeight: 700, color: 'var(--text-strong)' }}>
           {renderInline(trimmed.slice(3))}
         </h3>
       );
       return;
     }
     if (trimmed.startsWith('# ')) {
-      if (currentList) {
-        elements.push(currentList);
-        currentList = null;
-      }
+      flushList();
       elements.push(
-        <h2 key={`h1-${index}`} style={{ margin: '16px 0 8px', fontSize: '1.15rem', fontWeight: 800, color: '#1e1b4b' }}>
+        <h2 key={`h1-${index}`} style={{ margin: '16px 0 8px', fontSize: '1.12rem', fontWeight: 800, color: 'var(--text-strong)' }}>
           {renderInline(trimmed.slice(2))}
         </h2>
       );
       return;
     }
 
-    // Bullet lists
     if (trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
       const itemText = trimmed.slice(2);
       if (!currentList || currentList.type !== 'ul') {
-        if (currentList) elements.push(currentList);
-        currentList = {
-          type: 'ul',
-          items: [itemText],
-          key: `ul-${index}`
-        };
+        flushList();
+        currentList = { type: 'ul', items: [itemText], key: `ul-${index}` };
       } else {
         currentList.items.push(itemText);
       }
       return;
     }
 
-    // Numbered lists
     const numMatch = trimmed.match(/^(\d+)\.\s+(.*)/);
     if (numMatch) {
       const itemText = numMatch[2];
       if (!currentList || currentList.type !== 'ol') {
-        if (currentList) elements.push(currentList);
-        currentList = {
-          type: 'ol',
-          items: [itemText],
-          key: `ol-${index}`
-        };
+        flushList();
+        currentList = { type: 'ol', items: [itemText], key: `ol-${index}` };
       } else {
         currentList.items.push(itemText);
       }
       return;
     }
 
-    // Empty line resets lists
     if (!trimmed) {
-      if (currentList) {
-        elements.push(
-          currentList.type === 'ul' ? (
-            <ul key={currentList.key} style={{ margin: '6px 0 8px', paddingLeft: 20 }}>
-              {currentList.items.map((it, i) => (
-                <li key={i} style={{ marginBottom: 4, lineHeight: 1.45 }}>{renderInline(it)}</li>
-              ))}
-            </ul>
-          ) : (
-            <ol key={currentList.key} style={{ margin: '6px 0 8px', paddingLeft: 20 }}>
-              {currentList.items.map((it, i) => (
-                <li key={i} style={{ marginBottom: 4, lineHeight: 1.45 }}>{renderInline(it)}</li>
-              ))}
-            </ol>
-          )
-        );
-        currentList = null;
-      }
+      flushList();
       return;
     }
 
-    // Standard paragraph
-    if (currentList) {
-      elements.push(
-        currentList.type === 'ul' ? (
-          <ul key={currentList.key} style={{ margin: '6px 0 8px', paddingLeft: 20 }}>
-            {currentList.items.map((it, i) => (
-              <li key={i} style={{ marginBottom: 4, lineHeight: 1.45 }}>{renderInline(it)}</li>
-            ))}
-          </ul>
-        ) : (
-          <ol key={currentList.key} style={{ margin: '6px 0 8px', paddingLeft: 20 }}>
-            {currentList.items.map((it, i) => (
-              <li key={i} style={{ marginBottom: 4, lineHeight: 1.45 }}>{renderInline(it)}</li>
-            ))}
-          </ol>
-        )
-      );
-      currentList = null;
-    }
-
+    flushList();
     elements.push(
-      <p key={`p-${index}`} style={{ margin: '4px 0 6px', lineHeight: 1.5 }}>
+      <p key={`p-${index}`} style={{ margin: '4px 0 6px', lineHeight: 1.55 }}>
         {renderInline(line)}
       </p>
     );
   });
 
-  if (currentList) {
-    elements.push(
-      currentList.type === 'ul' ? (
-        <ul key={currentList.key} style={{ margin: '6px 0 8px', paddingLeft: 20 }}>
-          {currentList.items.map((it, i) => (
-            <li key={i} style={{ marginBottom: 4, lineHeight: 1.45 }}>{renderInline(it)}</li>
-          ))}
-        </ul>
-      ) : (
-        <ol key={currentList.key} style={{ margin: '6px 0 8px', paddingLeft: 20 }}>
-          {currentList.items.map((it, i) => (
-            <li key={i} style={{ marginBottom: 4, lineHeight: 1.45 }}>{renderInline(it)}</li>
-          ))}
-        </ol>
-      )
-    );
-  }
+  flushList();
 
   return <div className="markdown-body">{elements}</div>;
 }

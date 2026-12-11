@@ -9,7 +9,10 @@ const { generatePrioritizedStrategy } = require('../services/gemini');
 const ok = (s, d) => s.json({ success: true, data: d });
 const bad = (s, m, c = 400) => s.status(c).json({ success: false, message: m });
 const wrap = f => (q, s) => f(q, s).catch(e => { console.error(e.message); bad(s, 'Server error', 500); });
+r.param('id', (q, s, n, v) => (/^\d+$/.test(v) ? n() : bad(s, 'Invalid resource ID')));
 const site = async (q, id) => (await db.query('SELECT * FROM websites WHERE id=$1 AND user_id=$2', [id, q.user.id])).rows[0];
+const discoveryCache = new Map();
+const CACHE_TTL_MS = 10 * 60 * 1000;
 
 // Returns status of discovery integrations (SerpAPI & Gemini)
 r.get('/competitors/status', (q, s) => {
@@ -65,11 +68,18 @@ r.post('/websites/:id/competitors/discover', wrap(async (q, s) => {
   const geminiKey = process.env.GEMINI_API_KEY;
   if (!serpKey) return bad(s, 'Automatic discovery requires a SerpAPI key (SERPAPI_API_KEY). Add competitors manually instead.', 503);
 
+  const cacheKey = `${w.url}`;
+  const cached = discoveryCache.get(cacheKey);
   let res;
-  try {
-    res = await discover(w.url, serpKey, geminiKey);
-  } catch (e) {
-    return bad(s, 'Discovery failed: ' + (e.response ? 'search provider error' : e.message), 502);
+  if (cached && Date.now() - cached.ts < CACHE_TTL_MS && !q.body?.refresh) {
+    res = cached.res;
+  } else {
+    try {
+      res = await discover(w.url, serpKey, geminiKey);
+      discoveryCache.set(cacheKey, { ts: Date.now(), res });
+    } catch (e) {
+      return bad(s, 'Discovery failed: ' + (e.response ? 'search provider error' : e.message), 502);
+    }
   }
 
   for (const c of res.candidates) {
@@ -253,9 +263,21 @@ r.post('/websites/:id/competitors/compare', wrap(async (q, s) => {
 
   // Save the latest own-site audit
   const a = (await db.query(`
-    INSERT INTO seo_audits(website_id, overall_score, category_scores, results, page_context)
-    VALUES($1, $2, $3, $4, $5) RETURNING id
-  `, [w.id, own.overall, own.categories, JSON.stringify(own.checks), JSON.stringify(own.page_context || null)])).rows[0];
+    INSERT INTO seo_audits(website_id, overall_score, category_scores, results, page_context, audit_status, coverage_pct, extraction_completeness, scoring_breakdown, crawl_limitations, performance_metrics)
+    VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id
+  `, [
+    w.id,
+    own.overall,
+    own.categories,
+    JSON.stringify(own.checks),
+    JSON.stringify(own.page_context || null),
+    own.audit_status || 'COMPLETE AUDIT',
+    own.coverage_pct ?? null,
+    own.extraction_completeness || 'complete',
+    JSON.stringify(own.scoring_breakdown || null),
+    JSON.stringify(own.crawl_limitations || []),
+    JSON.stringify(own.performance_metrics || null)
+  ])).rows[0];
 
   const results = [];
   for (const c of cs) {

@@ -1,0 +1,74 @@
+services:
+  # 1. Backend API Web Service (Node.js + Express)
+  - type: web
+    name: seovista-api
+    runtime: node
+    plan: free
+    rootDir: .
+    buildCommand: npm install --omit=dev && npm --prefix server install --omit=dev
+    startCommand: npm run db:init && npm --prefix server start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DISABLE_IN_PROCESS_MONITOR
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: seovista-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        sync: false # Set to your deployed Render Static Site URL, e.g. https://seovista-web.onrender.com
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SERPAPI_API_KEY
+        sync: false
+      - key: PAGESPEED_API_KEY
+        sync: false
+
+  # 2. Scheduled SEO Monitoring Worker (Background Cron/Poller)
+  - type: worker
+    name: seovista-worker
+    runtime: node
+    plan: starter
+    rootDir: .
+    buildCommand: npm install --omit=dev && npm --prefix server install --omit=dev
+    startCommand: npm --prefix server run worker
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: seovista-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "true"
+      - key: PAGESPEED_API_KEY
+        sync: false
+
+  # 3. Frontend Static Site (React + Vite)
+  - type: web
+    name: seovista-web
+    runtime: static
+    rootDir: client
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        sync: false # Set to your deployed Render Backend URL, e.g. https://seovista-api.onrender.com
+
+databases:
+  - name: seovista-db
+    plan: free
+    databaseName: seovista_db
+    user: seovista_user
