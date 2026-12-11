@@ -1,8 +1,9 @@
 services:
-  # 1. Backend API Web Service (Node.js + Express on Render -> Supabase PostgreSQL)
+  # 1. Backend API Web Service (Node.js + Express on Render -> Supabase ap-south-1)
   - type: web
     name: seovista-api
     runtime: node
+    region: singapore # Closest Render region to AWS ap-south-1 (Mumbai)
     plan: free
     rootDir: .
     buildCommand: npm install --omit=dev && npm --prefix server install --omit=dev
@@ -16,9 +17,9 @@ services:
       - key: DISABLE_IN_PROCESS_MONITOR
         value: "true"
       - key: DATABASE_URL
-        sync: false # Set to Supabase PostgreSQL Session Pooler URI (IPv4-compatible)
+        sync: false # Supabase Session Pooler URI (aws-*-ap-south-1.pooler.supabase.com:5432, IPv4)
       - key: DIRECT_URL
-        sync: false # Optional Supabase Direct/Migration URI (if IPv4/direct enabled)
+        sync: false # Same Supabase Session Pooler URI for safe IPv4 schema migrations (do not use IPv6 Direct URI on Render)
       - key: DATABASE_SSL
         value: "true"
       - key: JWT_SECRET
@@ -32,10 +33,11 @@ services:
       - key: PAGESPEED_API_KEY
         sync: false
 
-  # 2. Standalone Scheduled SEO Monitoring Worker (Render Background Worker -> Supabase PostgreSQL)
+  # 2. Standalone Scheduled SEO Monitoring Worker (Render Background Worker -> Supabase ap-south-1)
   - type: worker
     name: seovista-worker
     runtime: node
+    region: singapore
     plan: starter
     rootDir: .
     buildCommand: npm install --omit=dev && npm --prefix server install --omit=dev
@@ -44,7 +46,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        sync: false # Same Supabase PostgreSQL connection URI as seovista-api
+        sync: false # Same Supabase Session Pooler URI as seovista-api
       - key: DATABASE_SSL
         value: "true"
       - key: PAGESPEED_API_KEY

@@ -23,7 +23,7 @@ const poolConfig = useUrl
 
 const pool = new Pool({
   ...poolConfig,
-  max: useUrl ? 15 : 20,
+  max: useUrl ? 8 : 20,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000
 });
