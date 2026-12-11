@@ -122,34 +122,34 @@ npm run build
 
 ---
 
-## Render Deployment Guide
+## Production Deployment Guide (Vercel + Render + Supabase)
 
-`render.yaml` defines a 4-service architecture (**Render PostgreSQL**, **Render Web Service**, **Render Background Worker**, and **Render Static Site**):
+SEOVISTA uses a 3-platform production architecture combining **Supabase PostgreSQL**, **Render Web API + Worker** (`render.yaml`), and **Vercel Frontend** (`vercel.json`):
 
-1. **Database (`seovista-db`):** Managed PostgreSQL database. Provides `DATABASE_URL` automatically.
-2. **Backend Web Service (`seovista-api`):**
+1. **Database (Supabase PostgreSQL):**
+   - Managed PostgreSQL database. Use the **Session Pooler URI** (port `5432`, IPv4-compatible) for `DATABASE_URL` and set `DATABASE_SSL=true`.
+2. **Backend Web Service (`seovista-api` on Render):**
    - Root Directory: `.` (repo root)
    - Build Command: `npm install --omit=dev && npm --prefix server install --omit=dev`
    - Start Command: `npm run db:init && npm --prefix server start`
    - Health Check Path: `/api/health`
-   - Env Vars: `NODE_ENV=production`, `DISABLE_IN_PROCESS_MONITOR=true`, `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET`, `FRONTEND_URL=https://<your-static-site>.onrender.com`, `GEMINI_API_KEY`, `SERPAPI_API_KEY`, `PAGESPEED_API_KEY`.
-3. **Monitoring Background Worker (`seovista-worker`):**
+   - Env Vars: `NODE_ENV=production`, `DISABLE_IN_PROCESS_MONITOR=true`, `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET`, `FRONTEND_URL=https://<your-vercel-domain>.vercel.app`, `GEMINI_API_KEY`, `SERPAPI_API_KEY`, `PAGESPEED_API_KEY`.
+3. **Monitoring Background Worker (`seovista-worker` on Render):**
    - Root Directory: `.` (repo root)
    - Build Command: `npm install --omit=dev && npm --prefix server install --omit=dev`
    - Start Command: `npm --prefix server run worker`
    - Polls due daily/weekly schedules safely using `monitoring_jobs` advisory locks without blocking web requests.
-4. **Frontend Static Site (`seovista-web`):**
-   - Root Directory: `client`
-   - Build Command: `npm install && npm run build`
-   - Publish Directory: `dist`
-   - Rewrite Rule: `/*` → `/index.html` (`client/public/_redirects` included)
-   - Env Vars: `VITE_API_URL=https://<your-backend-service>.onrender.com`
+4. **Frontend Static Site (Vercel via `vercel.json`):**
+   - Build Command: `npm --prefix client run build`
+   - Output Directory: `client/dist`
+   - Rewrite Rule: `/(.*)` → `/index.html` (`vercel.json` & `client/vercel.json`)
+   - Env Vars: `VITE_API_URL=https://<your-seovista-api>.onrender.com`
 
 ### Production Deployment Checklist
 - [ ] `.env` is excluded by `.gitignore` and never committed to GitHub.
 - [ ] `JWT_SECRET` is a strong random secret (not a sample string).
-- [ ] `DATABASE_URL` and `DATABASE_SSL=true` are set on the Render backend service.
-- [ ] `FRONTEND_URL` on backend matches the exact HTTPS Static Site URL on Render.
-- [ ] `VITE_API_URL` on the Static Site matches the exact HTTPS Backend Web Service URL on Render.
-- [ ] `GEMINI_API_KEY`, `SERPAPI_API_KEY`, and `PAGESPEED_API_KEY` are configured on the backend only.
-- [ ] `GET /api/health` returns `200 {"ok":true,"db":"connected"}`.
+- [ ] Supabase `DATABASE_URL` and `DATABASE_SSL=true` are set on both Render services (`seovista-api`, `seovista-worker`).
+- [ ] `FRONTEND_URL` on Render matches the exact HTTPS Vercel URL (`https://<your-app>.vercel.app`).
+- [ ] `VITE_API_URL` on Vercel matches the exact HTTPS Render Backend URL (`https://<your-api>.onrender.com`).
+- [ ] `GEMINI_API_KEY`, `SERPAPI_API_KEY`, and `PAGESPEED_API_KEY` are configured on Render backend/worker only (never in Vercel).
+- [ ] `GET /api/health` on Render returns `200 {"ok":true,"db":"connected"}`.

@@ -1,17 +1,12 @@
 require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env') });
 const { Pool } = require('pg');
 
-const connString =
-  process.env.DATABASE_URL ||
-  process.env.POSTGRES_URL ||
-  process.env.POSTGRES_PRISMA_URL ||
-  '';
+const connString = process.env.DATABASE_URL || '';
 const useUrl = Boolean(connString);
-const isServerless = Boolean(process.env.VERCEL);
 const requireSsl =
   process.env.DATABASE_SSL === 'true' ||
   (process.env.NODE_ENV === 'production' && useUrl) ||
-  (useUrl && /sslmode=require/i.test(connString));
+  (useUrl && /sslmode=require|supabase\.(co|com)/i.test(connString));
 
 const poolConfig = useUrl
   ? {
@@ -28,8 +23,8 @@ const poolConfig = useUrl
 
 const pool = new Pool({
   ...poolConfig,
-  max: isServerless ? 3 : 20,
-  idleTimeoutMillis: isServerless ? 10000 : 30000,
+  max: useUrl ? 15 : 20,
+  idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000
 });
 

@@ -210,8 +210,7 @@ function startScheduler(intervalMs = Number(process.env.MONITOR_POLL_MS || 5 * 6
   if (
     pollTimer ||
     process.env.NODE_ENV === 'test' ||
-    process.env.DISABLE_IN_PROCESS_MONITOR === 'true' ||
-    Boolean(process.env.VERCEL)
+    process.env.DISABLE_IN_PROCESS_MONITOR === 'true'
   ) {
     return null;
   }

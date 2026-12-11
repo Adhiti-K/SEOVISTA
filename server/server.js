@@ -1,13 +1,12 @@
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rate = require('express-rate-limit');
 const db = require('./config/db');
-const { runDueMonitoringJobs, startScheduler, stopScheduler } = require('./services/monitor');
+const { startScheduler, stopScheduler } = require('./services/monitor');
 
 const app = express();
 const isProd = process.env.NODE_ENV === 'production';
@@ -22,20 +21,27 @@ app.use(
   })
 );
 
-const rawOrigins = [
-  ...(process.env.FRONTEND_URL || process.env.CLIENT_URL || '').split(','),
-  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
-  process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : ''
-]
+const rawOrigins = (process.env.FRONTEND_URL || process.env.CLIENT_URL || '')
+  .split(',')
   .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
+
+function isAllowedOrigin(origin) {
+  if (!rawOrigins.length || rawOrigins.includes(origin)) return true;
+  // Support optional wildcard entries in FRONTEND_URL such as https://*.vercel.app
+  return rawOrigins.some((pattern) => {
+    if (!pattern.includes('*.')) return false;
+    const regex = new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace('\\*', '[a-z0-9-]+') + '$', 'i');
+    return regex.test(origin);
+  });
+}
 
 app.use(
   cors((req, cb) => {
     const origin = (req.headers.origin || '').replace(/\/+$/, '');
     if (!origin) return cb(null, { origin: true, credentials: true });
 
-    // Always allow same-origin requests (single-URL full-stack mode on localhost or Render)
+    // Always allow same-origin requests (single-URL full-stack mode on localhost)
     const reqHost = req.headers.host;
     let originHost = '';
     try { originHost = new URL(origin).host; } catch {}
@@ -43,7 +49,7 @@ app.use(
       return cb(null, { origin: true, credentials: true });
     }
 
-    if (!rawOrigins.length || rawOrigins.includes(origin)) {
+    if (isAllowedOrigin(origin)) {
       return cb(null, { origin: true, credentials: true });
     }
 
@@ -79,36 +85,14 @@ async function handleHealth(req, res) {
 app.get('/api/health', handleHealth);
 app.get('/healthz', handleHealth);
 
-// Vercel Cron / External Scheduler endpoint for Daily/Weekly SEO Monitoring
-app.get('/api/cron/monitoring', async (req, res) => {
-  const expected = process.env.CRON_SECRET || '';
-  if (!expected) {
-    return res.status(503).json({ success: false, message: 'CRON_SECRET is not configured' });
-  }
-  const authHeader = String(req.headers.authorization || '');
-  const supplied = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  const a = Buffer.from(supplied);
-  const b = Buffer.from(expected);
-  if (!supplied || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(401).json({ success: false, message: 'Unauthorized cron request' });
-  }
-  try {
-    const results = await runDueMonitoringJobs({ maxJobs: 4, timeBudgetMs: 42000 });
-    return res.json({ success: true, processed: results.length, results });
-  } catch (e) {
-    console.error('[Cron Monitoring Error]', e.message);
-    return res.status(500).json({ success: false, message: 'Cron execution failed' });
-  }
-});
-
 app.use('/api/auth', rate({ windowMs: 60000, limit: 30, standardHeaders: true, legacyHeaders: false }));
 app.use('/api', rate({ windowMs: 60000, limit: 600, standardHeaders: true, legacyHeaders: false }));
 app.use('/api', require('./routes'));
 
-// Serve built React SPA when running as a standalone Node/Render web server (Vercel CDN serves client/dist directly)
+// Serve built React SPA when present (for local single-URL mode)
 const distPath = path.join(__dirname, '..', 'client', 'dist');
 const indexHtml = path.join(distPath, 'index.html');
-if (!process.env.VERCEL && fs.existsSync(indexHtml)) {
+if (fs.existsSync(indexHtml)) {
   app.use(express.static(distPath));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
