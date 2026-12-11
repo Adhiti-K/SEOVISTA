@@ -454,3 +454,48 @@ describe('Final Connected System: Performance, Monitoring, Issue Deduplication &
     expect(mobile.recommendations[0]).toMatchObject({ id: 'unused-javascript', severity: 'high', score: 42 });
   });
 });
+
+describe('Vercel Serverless & Cron Compatibility', () => {
+  test('api/index.js exports Express app without binding a server port', () => {
+    const exportedApp = require('../../api/index.js');
+    expect(typeof exportedApp).toBe('function');
+    expect(typeof exportedApp.use).toBe('function');
+  });
+
+  test('vercel.json routes /api/* to /api/index.js, sets SPA fallback, and defines daily cron', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'vercel.json'), 'utf8'));
+    expect(cfg.outputDirectory).toBe('client/dist');
+    expect(cfg.rewrites.some((r) => r.source === '/api/(.*)' && r.destination === '/api/index.js')).toBe(true);
+    expect(cfg.rewrites.some((r) => r.destination === '/index.html')).toBe(true);
+    expect(cfg.crons[0].path).toBe('/api/cron/monitoring');
+    expect(cfg.crons[0].schedule).toBe('0 2 * * *');
+  });
+
+  test('GET /api/cron/monitoring enforces CRON_SECRET cleanly and executes due jobs when authorized', async () => {
+    const prevSecret = process.env.CRON_SECRET;
+    try {
+      delete process.env.CRON_SECRET;
+      const r503 = await request(app).get('/api/cron/monitoring');
+      expect(r503.status).toBe(503);
+
+      process.env.CRON_SECRET = 'vercel-cron-secret-123';
+      const r401 = await request(app).get('/api/cron/monitoring').set('Authorization', 'Bearer wrong');
+      expect(r401.status).toBe(401);
+
+      db.query
+        .mockResolvedValueOnce({ rows: [] }) // recoverStaleJobs
+        .mockResolvedValueOnce({ rows: [] }); // due jobs query
+      const r200 = await request(app)
+        .get('/api/cron/monitoring')
+        .set('Authorization', 'Bearer vercel-cron-secret-123');
+      expect(r200.status).toBe(200);
+      expect(r200.body.success).toBe(true);
+      expect(r200.body.processed).toBe(0);
+    } finally {
+      if (prevSecret === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = prevSecret;
+    }
+  });
+});

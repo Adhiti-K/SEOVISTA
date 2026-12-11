@@ -1,12 +1,13 @@
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rate = require('express-rate-limit');
 const db = require('./config/db');
-const { startScheduler, stopScheduler } = require('./services/monitor');
+const { runDueMonitoringJobs, startScheduler, stopScheduler } = require('./services/monitor');
 
 const app = express();
 const isProd = process.env.NODE_ENV === 'production';
@@ -21,8 +22,11 @@ app.use(
   })
 );
 
-const rawOrigins = (process.env.FRONTEND_URL || process.env.CLIENT_URL || '')
-  .split(',')
+const rawOrigins = [
+  ...(process.env.FRONTEND_URL || process.env.CLIENT_URL || '').split(','),
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+  process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : ''
+]
   .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
@@ -75,14 +79,36 @@ async function handleHealth(req, res) {
 app.get('/api/health', handleHealth);
 app.get('/healthz', handleHealth);
 
+// Vercel Cron / External Scheduler endpoint for Daily/Weekly SEO Monitoring
+app.get('/api/cron/monitoring', async (req, res) => {
+  const expected = process.env.CRON_SECRET || '';
+  if (!expected) {
+    return res.status(503).json({ success: false, message: 'CRON_SECRET is not configured' });
+  }
+  const authHeader = String(req.headers.authorization || '');
+  const supplied = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(expected);
+  if (!supplied || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ success: false, message: 'Unauthorized cron request' });
+  }
+  try {
+    const results = await runDueMonitoringJobs({ maxJobs: 4, timeBudgetMs: 42000 });
+    return res.json({ success: true, processed: results.length, results });
+  } catch (e) {
+    console.error('[Cron Monitoring Error]', e.message);
+    return res.status(500).json({ success: false, message: 'Cron execution failed' });
+  }
+});
+
 app.use('/api/auth', rate({ windowMs: 60000, limit: 30, standardHeaders: true, legacyHeaders: false }));
 app.use('/api', rate({ windowMs: 60000, limit: 600, standardHeaders: true, legacyHeaders: false }));
 app.use('/api', require('./routes'));
 
-// Serve built React SPA when deployed as single full-stack service
+// Serve built React SPA when running as a standalone Node/Render web server (Vercel CDN serves client/dist directly)
 const distPath = path.join(__dirname, '..', 'client', 'dist');
 const indexHtml = path.join(distPath, 'index.html');
-if (fs.existsSync(indexHtml)) {
+if (!process.env.VERCEL && fs.existsSync(indexHtml)) {
   app.use(express.static(distPath));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();

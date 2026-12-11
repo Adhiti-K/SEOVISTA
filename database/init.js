@@ -4,13 +4,18 @@ const fs = require('fs');
 const path = require('path');
 
 function buildClientConfig(dbOverride) {
-  if (process.env.DATABASE_URL) {
+  const connString =
+    process.env.POSTGRES_URL_NON_POOLING ||
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    '';
+  if (connString) {
     const requireSsl =
       process.env.DATABASE_SSL === 'true' ||
       process.env.NODE_ENV === 'production' ||
-      /sslmode=require/i.test(process.env.DATABASE_URL);
+      /sslmode=require/i.test(connString);
     return {
-      connectionString: process.env.DATABASE_URL,
+      connectionString: connString,
       ...(requireSsl ? { ssl: { rejectUnauthorized: false } } : {})
     };
   }
@@ -27,7 +32,7 @@ function buildClientConfig(dbOverride) {
   const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
 
   try {
-    if (!process.env.DATABASE_URL) {
+    if (!process.env.POSTGRES_URL_NON_POOLING && !process.env.DATABASE_URL && !process.env.POSTGRES_URL) {
       const name = process.env.DATABASE_NAME || 'seovista_db';
       if (!/^[a-zA-Z0-9_]+$/.test(name)) {
         console.error('Invalid DATABASE_NAME');

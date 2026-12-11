@@ -20,6 +20,9 @@ yarn-debug.log*
 yarn-error.log*
 *.log
 
+# Vercel CLI state
+.vercel
+
 # OS & IDE metadata
 .DS_Store
 Thumbs.db

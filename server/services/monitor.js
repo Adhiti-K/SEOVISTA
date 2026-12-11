@@ -179,18 +179,22 @@ async function runWebsiteMonitoringCheck(websiteId, { userId = null, trigger = '
   }
 }
 
-async function runDueMonitoringJobs() {
+async function runDueMonitoringJobs({ maxJobs = 10, timeBudgetMs = 0 } = {}) {
+  const startedAt = Date.now();
   await recoverStaleJobs();
   const due = await db.query(`
     SELECT s.website_id, s.user_id
     FROM seo_monitoring_settings s
     WHERE s.enabled = true AND (s.next_run_at IS NULL OR s.next_run_at <= now())
     ORDER BY s.next_run_at ASC NULLS FIRST
-    LIMIT 10
-  `);
+    LIMIT $1
+  `, [Math.max(1, Math.min(Number(maxJobs) || 10, 25))]);
 
   const results = [];
   for (const row of due.rows) {
+    if (timeBudgetMs > 0 && Date.now() - startedAt > timeBudgetMs) {
+      break;
+    }
     try {
       const r = await runWebsiteMonitoringCheck(row.website_id, { userId: row.user_id, trigger: 'schedule' });
       results.push({ website_id: row.website_id, ok: true, ...r });
@@ -203,7 +207,12 @@ async function runDueMonitoringJobs() {
 }
 
 function startScheduler(intervalMs = Number(process.env.MONITOR_POLL_MS || 5 * 60 * 1000)) {
-  if (pollTimer || process.env.NODE_ENV === 'test' || process.env.DISABLE_IN_PROCESS_MONITOR === 'true') {
+  if (
+    pollTimer ||
+    process.env.NODE_ENV === 'test' ||
+    process.env.DISABLE_IN_PROCESS_MONITOR === 'true' ||
+    Boolean(process.env.VERCEL)
+  ) {
     return null;
   }
   // Recover stale running locks cleanly at boot without blocking startup
